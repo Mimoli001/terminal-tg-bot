@@ -1,0 +1,39 @@
+name: build
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "release tag"
+        required: true
+        default: "v0.1.0"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust + musl target
+        run: |
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          rustup target add x86_64-unknown-linux-musl
+
+      - name: Build static release binary
+        run: |
+          source "$HOME/.cargo/env"
+          cargo build --release --target x86_64-unknown-linux-musl
+          strip target/x86_64-unknown-linux-musl/release/terminal-tg-bot
+          mkdir -p dist
+          cp target/x86_64-unknown-linux-musl/release/terminal-tg-bot dist/terminal-tg-bot-linux-x86_64
+          sha256sum dist/terminal-tg-bot-linux-x86_64 | tee dist/terminal-tg-bot-linux-x86_64.sha256
+          ls -lh dist
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ inputs.tag }}"
+          gh release create "$tag" dist/* --title "$tag" --notes "Static terminal-tg-bot binary" \
+            || gh release upload "$tag" dist/* --clobber
